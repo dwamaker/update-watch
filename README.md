@@ -12,6 +12,12 @@ What it checks, at session start (at most every 12 hours) and on `/updates`:
 
 A failed check (network, GitHub rate limit) is not cached, so it runs again next session. GitHub is called without a token, about 16 API calls per check.
 
+`/updates-tools` checks dev tools, only when you run it (winget takes a while):
+
+- **winget programs** listed in `WINGET_IDS` in `hooks/tools.ts` (Git, Python, uv, yt-dlp, FFmpeg, PowerShell, Go, JDK 21 and 25, Obsidian), read from `winget upgrade`. A machine without winget skips this part.
+- **Node** against the newest release of its own major line on nodejs.org. winget is not used for Node because it offers the next major line.
+- **Ghidra**: the install REA points at (`GHIDRA_INSTALL_DIR`) against the latest GitHub release. A new Ghidra can need a newer JDK.
+
 ## Install
 
 At the prompt of a terminal session:

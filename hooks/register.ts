@@ -1,4 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { checkTools } from './tools.ts'
 
 type Result = { at: number; found: string[]; problems: string[] }
 
@@ -43,10 +44,12 @@ export function withoutCr(bytes: Uint8Array) {
   return bytes.filter((b, i) => !(b === 13 && bytes[i + 1] === 10))
 }
 
+const homeOf = async ($: EngineInterface) => ((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '').replace(/\\/g, '/')
+
 async function check($: EngineInterface): Promise<Result> {
   const found: string[] = []
   const problems: string[] = []
-  const home = ((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '').replace(/\\/g, '/')
+  const home = await homeOf($)
   const readJson = async (path: string) => JSON.parse(await $.fs.read(`${home}/${path}`))
   // A machine without this file simply has nothing of that kind to check.
   const optionalJson = async (path: string) => ((await $.fs.exists(`${home}/${path}`)) ? readJson(path) : undefined)
@@ -195,6 +198,11 @@ export const register: Register = on => {
       name: 'updates',
       description: '플러그인·스킬·REA·CLI 업데이트를 지금 확인 (적용은 안 함)',
     })
+    // Asked for only: winget takes a while, so it is not part of the start-up check.
+    await $.command.register({
+      name: 'updates-tools',
+      description: '개발 도구(Git, Python, Node, JDK, Ghidra 등) 업데이트를 지금 확인 (적용은 안 함)',
+    })
     // A few seconds in, so the check never slows the session's start.
     $.clock.after(5000, () => {
       void (async () => {
@@ -218,5 +226,10 @@ export const register: Register = on => {
     const r = await check($)
     if (r.problems.length === 0) await $.store.set('result', r)
     return { text: report(r) }
+  })
+
+  on('command.run', { command: 'updates-tools' }, async $ => {
+    const r = await checkTools($, await homeOf($))
+    return { text: report({ at: await $.clock.now(), ...r }) }
   })
 }
