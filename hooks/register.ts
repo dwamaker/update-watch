@@ -14,10 +14,13 @@ const MANUAL = [
   { repo: 'cloudflare/security-audit-skill', remote: 'skills/security-audit', local: '.claude/skills/security-audit', isGroup: false },
   { repo: 'NVIDIA/SkillSpector', remote: 'skills/skill-inspector', local: '.claude/skills/skill-inspector', isGroup: false },
 ]
-// CLI tools on PATH: `--version` against the repo's latest GitHub release.
-// One the machine lacks is skipped.
-const TOOLS = [
+// CLI tools on PATH: `--version` against the latest GitHub release, or the npm
+// `latest` tag for tools installed from npm. One the machine lacks is skipped.
+const TOOLS: { name: string; repo?: string; npm?: string }[] = [
   { name: 'rtk', repo: 'rtk-ai/rtk' },
+  { name: 'codegraph', repo: 'colbymchenry/codegraph' },
+  { name: 'gh', repo: 'cli/cli' },
+  { name: 'astryx', npm: '@astryxdesign/cli' },
 ]
 
 // The first x.y.z in a version line or a release tag.
@@ -152,14 +155,19 @@ async function check($: EngineInterface): Promise<Result> {
     found.push(...stale)
   })))
 
+  const npmPackage = async (name: string) => {
+    const res = await $.http.fetch(`https://registry.npmjs.org/${name}/latest`)
+    if (!res.ok) throw new Error(`npm ${res.status}: ${name}`)
+    return JSON.parse(res.text)
+  }
+  const npmLatest = async (name: string) => semver((await npmPackage(name)).version ?? '')
+
   // REA: the registration pins a version; npm says what's latest.
   await attempt('REA', async () => {
     const args: string[] = (await readJson('.claude.json')).mcpServers?.rea?.args ?? []
     const current = /rea-agents@(\d[\w.-]*)/.exec(args.join(' '))?.[1]
     if (!current) return
-    const res = await $.http.fetch('https://registry.npmjs.org/rea-agents/latest')
-    if (!res.ok) throw new Error(`npm ${res.status}`)
-    const latest = JSON.parse(res.text)
+    const latest = await npmPackage('rea-agents')
     if (latest.version && latest.version !== current) found.push(`REA ${current} → ${latest.version} (Node ${latest.engines?.node ?? '?'})`)
   })
 
@@ -167,7 +175,7 @@ async function check($: EngineInterface): Promise<Result> {
     const run = await $.process.run([t.name, '--version'], { timeoutMs: 10000 }).catch(() => undefined)
     const current = run?.exitCode === 0 ? semver(run.stdout) : undefined
     if (!current) return
-    const latest = semver((await github(`repos/${t.repo}/releases/latest`)).tag_name ?? '')
+    const latest = t.npm ? await npmLatest(t.npm) : semver((await github(`repos/${t.repo}/releases/latest`)).tag_name ?? '')
     if (latest && latest !== current) found.push(`${t.name} ${current} → ${latest}`)
   })))
 
